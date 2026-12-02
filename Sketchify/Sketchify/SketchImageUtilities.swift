@@ -1,0 +1,190 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import CoreGraphics
+import Foundation
+
+/// Shared Core Image operations used by the independent sketch renderers.
+enum SketchImageUtilities {
+    static func grayscale(_ image: CIImage, contrast: Float = 1) throws -> CIImage {
+        let filter = CIFilter.colorControls()
+        filter.inputImage = image
+        filter.saturation = 0
+        filter.contrast = contrast
+        filter.brightness = 0
+        guard let output = filter.outputImage else { throw SketchifyError.processingFailed }
+        return output
+    }
+
+    /// Pencil-style continuous shading from inverted blur and color-dodge blending.
+    static func dodgeSketch(grayscale: CIImage, extent: CGRect, blurRadius: CGFloat) throws -> CIImage {
+        let invertFilter = CIFilter.colorInvert()
+        invertFilter.inputImage = grayscale
+        guard let inverted = invertFilter.outputImage else { throw SketchifyError.processingFailed }
+
+        let blurFilter = CIFilter.gaussianBlur()
+        blurFilter.inputImage = inverted
+        blurFilter.radius = Float(blurRadius)
+        guard let blurred = blurFilter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+
+        let dodgeFilter = CIFilter.colorDodgeBlendMode()
+        dodgeFilter.inputImage = blurred
+        dodgeFilter.backgroundImage = grayscale
+        guard let output = dodgeFilter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    /// Produces dark edge marks on a white field.
+    static func darkContours(from image: CIImage, intensity: Float, extent: CGRect) throws -> CIImage {
+        guard let edgeFilter = CIFilter(name: "CIEdges") else { throw SketchifyError.processingFailed }
+        edgeFilter.setValue(image, forKey: kCIInputImageKey)
+        edgeFilter.setValue(intensity, forKey: "inputIntensity")
+        guard let edges = edgeFilter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        let invertFilter = CIFilter.colorInvert()
+        invertFilter.inputImage = edges
+        guard let output = invertFilter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    static func multiply(foreground: CIImage, background: CIImage, extent: CGRect) throws -> CIImage {
+        let filter = CIFilter.multiplyBlendMode()
+        filter.inputImage = foreground
+        filter.backgroundImage = background
+        guard let output = filter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    static func blendWithMask(foreground: CIImage, background: CIImage, mask: CIImage, extent: CGRect) throws -> CIImage {
+        let filter = CIFilter.blendWithMask()
+        filter.inputImage = foreground
+        filter.backgroundImage = background
+        filter.maskImage = mask
+        guard let output = filter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    static func invert(_ image: CIImage, extent: CGRect) throws -> CIImage {
+        let filter = CIFilter.colorInvert()
+        filter.inputImage = image
+        guard let output = filter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    static func tone(_ image: CIImage, contrast: Float, brightness: Float, extent: CGRect) throws -> CIImage {
+        let filter = CIFilter.colorControls()
+        filter.inputImage = image
+        filter.saturation = 0
+        filter.contrast = contrast
+        filter.brightness = brightness
+        guard let output = filter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    static func gamma(_ image: CIImage, power: Float, extent: CGRect) throws -> CIImage {
+        let filter = CIFilter.gammaAdjust()
+        filter.inputImage = image
+        filter.power = power
+        guard let output = filter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+
+    /// Creates clean, repeatable parallel hatch marks with Core Graphics rather than
+    /// evaluating trigonometric functions for every pixel.
+    static func hatchTexture(
+        extent: CGRect,
+        spacing: CGFloat,
+        lineWidth: CGFloat,
+        angle: CGFloat,
+        secondAngle: CGFloat? = nil,
+        lineGray: UInt8 = 220
+    ) throws -> CIImage {
+        let width = max(1, Int(extent.width.rounded(.up)))
+        let height = max(1, Int(extent.height.rounded(.up)))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { throw SketchifyError.processingFailed }
+
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setStrokeColor(CGColor(gray: CGFloat(lineGray) / 255, alpha: 1))
+        context.setLineWidth(max(0.5, lineWidth))
+        context.setLineCap(.round)
+
+        let diagonal = hypot(CGFloat(width), CGFloat(height))
+        let step = max(3, spacing)
+
+        func drawLines(at degrees: CGFloat) {
+            context.saveGState()
+            context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+            context.rotate(by: degrees * .pi / 180)
+            let path = CGMutablePath()
+            var offset = -diagonal
+            while offset <= diagonal {
+                path.move(to: CGPoint(x: offset, y: -diagonal))
+                path.addLine(to: CGPoint(x: offset, y: diagonal))
+                offset += step
+            }
+            context.addPath(path)
+            context.strokePath()
+            context.restoreGState()
+        }
+
+        drawLines(at: angle)
+        if let secondAngle { drawLines(at: secondAngle) }
+
+        guard let cgImage = context.makeImage() else { throw SketchifyError.processingFailed }
+        return CIImage(cgImage: cgImage)
+            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+            .cropped(to: extent)
+    }
+
+    /// Generates subtle monochrome grain. Keep variation low for fine-detail photographs.
+    static func paperGrain(extent: CGRect, variation: CGFloat, base: CGFloat) throws -> CIImage {
+        let randomFilter = CIFilter.randomGenerator()
+        guard let randomImage = randomFilter.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        let grayFilter = CIFilter.colorControls()
+        grayFilter.inputImage = randomImage
+        grayFilter.saturation = 0
+        grayFilter.contrast = 1
+        grayFilter.brightness = 0
+        guard let grayNoise = grayFilter.outputImage else { throw SketchifyError.processingFailed }
+
+        let matrix = CIFilter.colorMatrix()
+        matrix.inputImage = grayNoise
+        matrix.rVector = CIVector(x: variation, y: 0, z: 0, w: 0)
+        matrix.gVector = CIVector(x: 0, y: variation, z: 0, w: 0)
+        matrix.bVector = CIVector(x: 0, y: 0, z: variation, w: 0)
+        matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
+        matrix.biasVector = CIVector(x: base, y: base, z: base, w: 0)
+        guard let output = matrix.outputImage?.cropped(to: extent) else {
+            throw SketchifyError.processingFailed
+        }
+        return output
+    }
+}
