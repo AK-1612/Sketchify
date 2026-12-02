@@ -17,23 +17,40 @@ struct SketchifyApp: App {
 }
 
 enum SketchStyle: String, CaseIterable, Identifiable, Codable {
-    case graphite = "Graphite"
     case charcoal = "Charcoal"
+    case coloredPencil = "Colored Pencil"
+    case watercolor = "Watercolor"
+    case crosshatch = "Crosshatch"
 
     var id: String { rawValue }
 
     var subtitle: String {
         switch self {
-        case .graphite: "Fine lines and soft pencil shading"
         case .charcoal: "Bold strokes and deeper shadows"
+        case .coloredPencil: "Layered colored strokes on paper"
+        case .watercolor: "Soft washes with flowing edges"
+        case .crosshatch: "Shadows built from intersecting lines"
         }
     }
 
     var symbol: String {
         switch self {
-        case .graphite: "pencil.tip"
         case .charcoal: "scribble.variable"
+        case .coloredPencil: "paintbrush.pointed"
+        case .watercolor: "drop.fill"
+        case .crosshatch: "line.3.horizontal.decrease"
         }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let storedValue = try container.decode(String.self)
+        self = SketchStyle(rawValue: storedValue) ?? (storedValue == "Graphite" ? .coloredPencil : .charcoal)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -42,7 +59,9 @@ final class SketchifyViewModel: ObservableObject {
     @Published var selectedItem: PhotosPickerItem?
     @Published var originalImage: UIImage?
     @Published var resultImage: UIImage?
-    @Published var style: SketchStyle = .graphite
+    @Published var colorizedResultImage: UIImage?
+    @Published var style: SketchStyle?
+    @Published var imageRevision = UUID()
     @Published var isProcessing = false
     @Published var errorMessage: String?
     @Published var shouldShowEditor = false
@@ -56,6 +75,8 @@ final class SketchifyViewModel: ObservableObject {
         isProcessing = true
         errorMessage = nil
         resultImage = nil
+        colorizedResultImage = nil
+        style = nil
 
         Task {
             do {
@@ -76,33 +97,40 @@ final class SketchifyViewModel: ObservableObject {
 
     func loadImage(_ image: UIImage) {
         processingID = UUID()
+        imageRevision = UUID()
         originalImage = image
         resultImage = nil
+        colorizedResultImage = nil
+        style = nil
+        isProcessing = false
         errorMessage = nil
         shouldShowEditor = true
-        processCurrentImage()
     }
 
     func changeStyle(_ newStyle: SketchStyle) {
-        guard style != newStyle else { return }
+        guard style != newStyle || resultImage == nil else { return }
         style = newStyle
         processCurrentImage()
     }
 
     func processCurrentImage() {
-        guard let originalImage else { return }
+        guard let originalImage, let chosenStyle = style else {
+            isProcessing = false
+            return
+        }
         processingID = UUID()
         let requestID = processingID
-        let chosenStyle = style
         isProcessing = true
         errorMessage = nil
 
         Task.detached(priority: .userInitiated) {
             do {
                 let rendered = try SketchEngine.render(image: originalImage, style: chosenStyle)
+                let colorized = try SketchEngine.colorizedSketch(source: originalImage, sketch: rendered, style: chosenStyle)
                 await MainActor.run {
                     guard requestID == self.processingID else { return }
                     self.resultImage = rendered
+                    self.colorizedResultImage = colorized
                     self.isProcessing = false
                 }
             } catch {
@@ -120,6 +148,8 @@ final class SketchifyViewModel: ObservableObject {
         shouldShowEditor = false
         originalImage = nil
         resultImage = nil
+        colorizedResultImage = nil
+        style = nil
         isProcessing = false
         errorMessage = nil
     }
@@ -152,6 +182,8 @@ private struct HomeView: View {
     @State private var showingImportOptions = false
     @State private var showingPhotoPicker = false
     @State private var showingFileImporter = false
+    @State private var showingCamera = false
+    @State private var capturedImage: UIImage?
 
     var body: some View {
         NavigationStack {
@@ -160,7 +192,7 @@ private struct HomeView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Sketchify")
                             .font(.largeTitle.bold())
-                        Text("Turn a photograph into a piece of pencil art.")
+                        Text("Turn a photograph into pieces of art.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -177,7 +209,7 @@ private struct HomeView: View {
                             }
                             .overlay {
                                 VStack(spacing: 14) {
-                                    Image(systemName: "pencil.tip.crop.circle")
+                                    Image(systemName: "paintbrush.pointed")
                                         .font(.system(size: 42, weight: .light))
                                         .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
@@ -224,11 +256,30 @@ private struct HomeView: View {
             }
             .onChange(of: model.selectedItem) { _, item in model.load(item) }
             .confirmationDialog("Choose a photo source", isPresented: $showingImportOptions, titleVisibility: .visible) {
+                Button("Take Photo", systemImage: "camera") {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        showingCamera = true
+                    } else {
+                        model.errorMessage = "A camera isn't available here. Choose a photo from Photos or Files."
+                    }
+                }
                 Button("Photo Library", systemImage: "photo.on.rectangle") { showingPhotoPicker = true }
                 Button("Browse Files", systemImage: "folder") { showingFileImporter = true }
                 Button("Cancel", role: .cancel) { }
             }
             .photosPicker(isPresented: $showingPhotoPicker, selection: $model.selectedItem, matching: .images)
+            .sheet(isPresented: $showingCamera, onDismiss: {
+                if let capturedImage {
+                    model.loadImage(capturedImage)
+                    self.capturedImage = nil
+                }
+            }) {
+                CameraCaptureView(
+                    onCapture: { capturedImage = $0; showingCamera = false },
+                    onCancel: { showingCamera = false }
+                )
+                .ignoresSafeArea()
+            }
             .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.image], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls):
@@ -259,24 +310,42 @@ private struct HomeView: View {
 
 }
 
+private enum SketchPreviewMode: String {
+    case original
+    case monochrome
+    case colorized
+}
+
 private struct SketchEditorView: View {
     @ObservedObject var model: SketchifyViewModel
     @ObservedObject var library: SketchLibraryStore
-    @State private var showingResult = true
+    @State private var previewMode: SketchPreviewMode = .monochrome
     @State private var saved = false
     @State private var saveError: String?
+    @State private var isReplayingDrawing = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if let original = model.originalImage {
+                if model.originalImage != nil {
                     ZStack {
                         RoundedRectangle(cornerRadius: 20)
                             .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                        if showingResult, let result = model.resultImage {
-                            Image(uiImage: result).resizable().scaledToFit().padding(8)
-                        } else {
-                            Image(uiImage: original).resizable().scaledToFit().padding(8)
+                        if model.style == nil {
+                            Color.white
+                        } else if isReplayingDrawing,
+                           let monochrome = model.resultImage,
+                           let colorized = model.colorizedResultImage,
+                           let style = model.style {
+                            SketchStrokeReplayView(
+                                image: previewMode == .colorized ? colorized : monochrome,
+                                style: style
+                            ) {
+                                isReplayingDrawing = false
+                            }
+                            .padding(8)
+                        } else if let previewImage = imageForSelectedPreview {
+                            Image(uiImage: previewImage).resizable().scaledToFit().padding(8)
                         }
                         if model.isProcessing {
                             Rectangle().fill(.ultraThinMaterial).clipShape(RoundedRectangle(cornerRadius: 20))
@@ -289,22 +358,46 @@ private struct SketchEditorView: View {
                     .frame(height: 350)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
 
-                    Picker("Preview", selection: $showingResult) {
-                        Text("Original").tag(false)
-                        Text("Sketch").tag(true)
+                    if model.style != nil {
+                        Picker("Preview", selection: $previewMode) {
+                            Text("Original").tag(SketchPreviewMode.original)
+                            Text("B&W").tag(SketchPreviewMode.monochrome)
+                            Text("Color").tag(SketchPreviewMode.colorized)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(model.resultImage == nil)
+                        .onChange(of: previewMode) { _, _ in
+                            isReplayingDrawing = false
+                            saved = false
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(model.resultImage == nil)
+
+                    if model.style != nil, model.resultImage != nil, model.colorizedResultImage != nil {
+                        Button {
+                            isReplayingDrawing = true
+                        } label: {
+                            Label(
+                                isReplayingDrawing ? "Drawing…" : "Watch it draw",
+                                systemImage: isReplayingDrawing ? "pencil.tip" : "play.fill"
+                            )
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.primary)
+                        .disabled(model.isProcessing || isReplayingDrawing)
+                        .accessibilityHint("Watch the sketch build stroke by stroke.")
+                    }
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Drawing style").font(.headline)
-                        HStack(spacing: 12) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(SketchStyle.allCases) { style in
                                 let selected = model.style == style
                                 Button {
                                     model.changeStyle(style)
-                                    showingResult = true
                                     saved = false
+                                    isReplayingDrawing = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: 9) {
                                         Image(systemName: style.symbol).font(.title2)
@@ -323,10 +416,10 @@ private struct SketchEditorView: View {
                         }
                     }
 
-                    if let image = model.resultImage {
+                    if previewMode != .original, let image = imageForSelectedPreview, let style = model.style {
                         Button {
                             do {
-                                try library.save(image, style: model.style)
+                                try library.save(image, style: style)
                                 saved = true
                             } catch {
                                 saveError = "Couldn't save this sketch. Please try again."
@@ -352,10 +445,15 @@ private struct SketchEditorView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("New Sketch")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: model.imageRevision) { _, _ in
+            previewMode = .monochrome
+            saved = false
+            isReplayingDrawing = false
+        }
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let image = model.resultImage {
+                if model.style != nil, let image = imageForSelectedPreview {
                     ShareLink(
                         item: Image(uiImage: image),
                         preview: SharePreview("My Sketchify artwork", image: Image(uiImage: image))
@@ -373,6 +471,14 @@ private struct SketchEditorView: View {
             Button("OK", role: .cancel) { saveError = nil }
         } message: {
             Text(saveError ?? "Please try again.")
+        }
+    }
+
+    private var imageForSelectedPreview: UIImage? {
+        switch previewMode {
+        case .original: model.originalImage
+        case .monochrome: model.resultImage
+        case .colorized: model.colorizedResultImage
         }
     }
 }

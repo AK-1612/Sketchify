@@ -1,12 +1,13 @@
 # Sketchify
 
-Sketchify is a native iOS app for turning photographs into graphite and charcoal sketches. It processes images on device and gives each drawing style its own rendering pipeline.
+Sketchify is a native iOS app for turning photographs into illustrated sketches in four styles. It processes images on device and gives each drawing style its own rendering pipeline.
 
 ## Features
 
-- **Two drawing styles:** Graphite uses finer contour details and restrained hatching; Charcoal uses stronger tonal contrast, softer edges, and cross-hatching.
-- **Photo import:** Choose an image from the Photos picker or browse files with the system document picker.
-- **Before-and-after preview:** Compare the source photo with the generated sketch in the editor.
+- **Four drawing styles:** Charcoal, Colored Pencil, Watercolor, and Crosshatch, each with a distinct rendering treatment.
+- **Photo import:** Take a photo with the camera, choose an image from the Photos picker, or browse files with the system document picker.
+- **Three preview modes:** Switch between the original photo, a black-and-white sketch, and a style-specific finish. Charcoal uses a warm toned-paper finish; the color-capable styles use color.
+- **Mode-aware drawing replay:** Watch the selected black-and-white or color result appear stroke by stroke. Replay ends in the selected mode.
 - **Local sketch library:** Save completed sketches on device, revisit them, and delete them from Library.
 - **Sharing:** Share a finished sketch using the iOS share sheet.
 - **Offline rendering:** Core Image processes the selected photo on device; the app does not upload it.
@@ -43,7 +44,7 @@ xcodebuild \
 
 1. On **Home**, choose a photo from Photos or use **Browse Files**.
 2. Compare the original and sketch previews.
-3. Select **Graphite** or **Charcoal** to render the image in that style.
+3. After loading a photo, choose one of the four drawing styles. The canvas stays blank until you choose. Then use **Original**, **B&W**, and **Color** to choose a preview. **Watch it draw** animates the selected sketch and leaves the selected mode unchanged.
 4. Use the share control in the navigation bar to share the result, or choose **Save to Library** to keep it in the app.
 5. Open **Library** to revisit saved sketches. Swipe a sketch and confirm deletion to remove it.
 
@@ -51,10 +52,7 @@ For Simulator testing, `xcrun simctl addmedia` adds a picture to the simulated P
 
 ## Rendering approach
 
-The renderer normalizes image orientation and size, then dispatches to a style-specific Core Image pipeline. Both styles combine tonal shading with contour work and procedural texture, but use different settings and treatments:
-
-- **Graphite** emphasizes lighter tonal shading, finer contours, single-direction hatching, subtle grain, and a small amount of sharpening.
-- **Charcoal** emphasizes denser shadows, stronger and softer contours, cross-hatching, coarser grain, and softened transitions.
+The renderer normalizes image orientation and size, then dispatches to a style-specific on-device pipeline. Colored Pencil builds its color image from layered pigment strokes on textured paper; Watercolor softens and posterizes color into wash-like shapes; Crosshatch uses stronger colored areas under emphasized linework. Charcoal remains monochrome and uses a warm paper tone in its second preview. These are procedural interpretations rather than physical pigment simulations.
 
 The renderers are image-processing pipelines rather than a learned drawing model. Results vary by source image, and improving the natural quality of the sketch output remains an area of development.
 
@@ -63,9 +61,11 @@ The renderers are image-processing pipelines rather than a learned drawing model
 ```text
 Sketchify/
 ├── SketchifyApp.swift          # App entry point, Home, editor, Library, and view model
+├── CameraCaptureView.swift     # Native camera capture bridge
 ├── SketchEngine.swift          # Image normalization and renderer selection
+├── SketchStrokeReplayView.swift # Tone-aware stroke replay
 ├── SketchImageUtilities.swift  # Shared Core Image operations and texture helpers
-├── GraphiteRenderer.swift      # Graphite rendering pipeline
+├── ColoredPencilRenderer.swift # Colored-pencil rendering pipeline
 ├── CharcoalRenderer.swift      # Charcoal rendering pipeline
 ├── SketchLibrary.swift         # On-device save, load, and delete operations
 └── Assets.xcassets/            # App icon and accent color

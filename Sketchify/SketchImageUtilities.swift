@@ -141,15 +141,33 @@ enum SketchImageUtilities {
             context.saveGState()
             context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
             context.rotate(by: degrees * .pi / 180)
-            let path = CGMutablePath()
             var offset = -diagonal
+            var lane = 0
             while offset <= diagonal {
-                path.move(to: CGPoint(x: offset, y: -diagonal))
-                path.addLine(to: CGPoint(x: offset, y: diagonal))
+                let laneSeed = CGFloat((lane * 37 + 19) % 101) / 100
+                let gray = min(0.98, max(0.68, CGFloat(lineGray) / 255 + (laneSeed - 0.5) * 0.16))
+                context.setStrokeColor(CGColor(gray: gray, alpha: 1))
+                context.setLineWidth(max(0.5, lineWidth * (0.72 + laneSeed * 0.6)))
+                let path = CGMutablePath()
+                var along = -diagonal
+                let interval: CGFloat = max(12, diagonal / 90)
+                let phase = laneSeed * .pi * 2
+                path.move(to: CGPoint(x: offset + sin(phase) * lineWidth, y: along))
+                while along < diagonal {
+                    let next = min(diagonal, along + interval)
+                    let wave = sin(next * 0.013 + phase) * lineWidth * 1.6
+                    let wobble = cos(next * 0.021 + phase * 1.7) * lineWidth * 0.9
+                    path.addQuadCurve(
+                        to: CGPoint(x: offset + wave, y: next),
+                        control: CGPoint(x: offset + wobble, y: (along + next) / 2)
+                    )
+                    along = next
+                }
+                context.addPath(path)
+                context.strokePath()
                 offset += step
+                lane += 1
             }
-            context.addPath(path)
-            context.strokePath()
             context.restoreGState()
         }
 

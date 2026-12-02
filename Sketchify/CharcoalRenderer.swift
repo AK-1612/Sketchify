@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 
 /// Charcoal: stronger tonal masses, softened edges, cross-hatching and coarser grain.
 enum CharcoalRenderer {
-    static func render(source: CIImage, extent: CGRect) throws -> CIImage {
+    static func render(source: CIImage, extent: CGRect, crosshatch: Bool = true) throws -> CIImage {
         let gray = try SketchImageUtilities.grayscale(source, contrast: 1.0)
         let dodge = try SketchImageUtilities.dodgeSketch(
             grayscale: gray,
@@ -12,7 +12,7 @@ enum CharcoalRenderer {
         )
 
         let dense = try SketchImageUtilities.tone(
-            dodge, contrast: 0.94, brightness: -0.015, extent: extent
+            dodge, contrast: 1.04, brightness: -0.028, extent: extent
         )
         let compressed = try SketchImageUtilities.gamma(dense, power: 1.08, extent: extent)
 
@@ -31,11 +31,11 @@ enum CharcoalRenderer {
         let shadowMask = try SketchImageUtilities.invert(compressed, extent: extent)
         let hatch = try SketchImageUtilities.hatchTexture(
             extent: extent,
-            spacing: max(7, extent.width / 125),
-            lineWidth: max(0.85, extent.width / 1350),
+            spacing: max(crosshatch ? 6 : 9, extent.width / (crosshatch ? 142 : 105)),
+            lineWidth: max(0.9, extent.width / (crosshatch ? 1320 : 1180)),
             angle: -35,
-            secondAngle: 42,
-            lineGray: 226
+            secondAngle: crosshatch ? 42 : nil,
+            lineGray: crosshatch ? 208 : 202
         )
         let maskedHatch = try SketchImageUtilities.blendWithMask(
             foreground: hatch,
@@ -48,7 +48,7 @@ enum CharcoalRenderer {
         )
 
         let grain = try SketchImageUtilities.paperGrain(
-            extent: extent, variation: 0.075, base: 0.925
+            extent: extent, variation: 0.105, base: 0.91
         )
         let textured = try SketchImageUtilities.multiply(
             foreground: grain, background: hatched, extent: extent
