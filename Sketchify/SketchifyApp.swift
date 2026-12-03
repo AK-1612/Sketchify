@@ -162,10 +162,11 @@ enum SketchifyError: Error {
 
 private struct RootTabView: View {
     @ObservedObject var library: SketchLibraryStore
+    @State private var selectedTab = 0
 
     var body: some View {
-        TabView {
-            HomeView(library: library)
+        TabView(selection: $selectedTab) {
+            HomeView(library: library, selectedTab: $selectedTab)
                 .tabItem { Label("Home", systemImage: "house") }
                 .tag(0)
 
@@ -178,6 +179,7 @@ private struct RootTabView: View {
 
 private struct HomeView: View {
     @ObservedObject var library: SketchLibraryStore
+    @Binding var selectedTab: Int
     @StateObject private var model = SketchifyViewModel()
     @State private var showingImportOptions = false
     @State private var showingPhotoPicker = false
@@ -249,7 +251,7 @@ private struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $model.shouldShowEditor) {
-                SketchEditorView(model: model, library: library)
+                SketchEditorView(model: model, library: library, selectedTab: $selectedTab)
             }
             .onChange(of: model.shouldShowEditor) { _, isShowing in
                 if !isShowing { model.returnHome() }
@@ -319,8 +321,10 @@ private enum SketchPreviewMode: String {
 private struct SketchEditorView: View {
     @ObservedObject var model: SketchifyViewModel
     @ObservedObject var library: SketchLibraryStore
+    @Binding var selectedTab: Int
     @State private var previewMode: SketchPreviewMode = .monochrome
-    @State private var saved = false
+    @State private var isNamingDrawing = false
+    @State private var drawingName = ""
     @State private var saveError: String?
     @State private var isReplayingDrawing = false
 
@@ -368,7 +372,6 @@ private struct SketchEditorView: View {
                         .disabled(model.resultImage == nil)
                         .onChange(of: previewMode) { _, _ in
                             isReplayingDrawing = false
-                            saved = false
                         }
                     }
 
@@ -390,13 +393,12 @@ private struct SketchEditorView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Drawing style").font(.headline)
+                        Text("Drawing Style").font(.headline)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(SketchStyle.allCases) { style in
                                 let selected = model.style == style
                                 Button {
                                     model.changeStyle(style)
-                                    saved = false
                                     isReplayingDrawing = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: 9) {
@@ -416,26 +418,12 @@ private struct SketchEditorView: View {
                         }
                     }
 
-                    if previewMode != .original, let image = imageForSelectedPreview, let style = model.style {
-                        Button {
-                            do {
-                                try library.save(image, style: style)
-                                saved = true
-                            } catch {
-                                saveError = "Couldn't save this sketch. Please try again."
-                            }
-                        } label: {
-                            Label(saved ? "Saved to Library" : "Save to Library", systemImage: saved ? "checkmark" : "bookmark")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(saved || model.isProcessing)
-
-                    }
-
                     if let message = model.errorMessage {
                         Label(message, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote).foregroundStyle(.red)
+                    }
+                    if let saveError {
+                        Label(saveError, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.red)
                     }
                 }
@@ -447,12 +435,13 @@ private struct SketchEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.imageRevision) { _, _ in
             previewMode = .monochrome
-            saved = false
+            drawingName = ""
+            saveError = nil
             isReplayingDrawing = false
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 if model.style != nil, let image = imageForSelectedPreview {
                     ShareLink(
                         item: Image(uiImage: image),
@@ -462,15 +451,45 @@ private struct SketchEditorView: View {
                     }
                     .accessibilityLabel("Share sketch")
                 }
+                if imageToSave != nil, model.style != nil {
+                    Button {
+                        drawingName = ""
+                        saveError = nil
+                        isNamingDrawing = true
+                    } label: {
+                        Image(systemName: "checkmark")
+                    }
+                    .accessibilityLabel("Save to Library")
+                    .disabled(model.isProcessing)
+                }
             }
         }
-        .alert("Save failed", isPresented: Binding(
-            get: { saveError != nil },
-            set: { if !$0 { saveError = nil } }
-        )) {
-            Button("OK", role: .cancel) { saveError = nil }
+        .alert("Name this drawing", isPresented: $isNamingDrawing) {
+            TextField("Drawing name", text: $drawingName)
+                .textInputAutocapitalization(.sentences)
+            Button("Cancel", role: .cancel) { }
+            Button("Done", action: saveNamedDrawing)
+                .disabled(drawingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
-            Text(saveError ?? "Please try again.")
+            Text("Enter a name to save this drawing to your Library.")
+        }
+    }
+
+    private var imageToSave: UIImage? {
+        previewMode == .colorized ? model.colorizedResultImage : model.resultImage
+    }
+
+    private func saveNamedDrawing() {
+        guard let image = imageToSave, let style = model.style else { return }
+        let name = drawingName.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try library.save(image, style: style, name: name)
+            isNamingDrawing = false
+            model.returnHome()
+            selectedTab = 1
+        } catch {
+            isNamingDrawing = false
+            saveError = "Couldn't save this drawing. Please try again."
         }
     }
 
@@ -486,6 +505,18 @@ private struct SketchEditorView: View {
 private struct LibraryView: View {
     @ObservedObject var library: SketchLibraryStore
     @State private var pendingDeletion: LibrarySketch?
+    @State private var isSelecting = false
+    @State private var selectedIDs = Set<UUID>()
+    @State private var showingBulkDeleteConfirmation = false
+    @State private var editingItem: LibrarySketch?
+
+    private var selectedItems: [LibrarySketch] {
+        library.items.filter { selectedIDs.contains($0.id) }
+    }
+
+    private var selectedFileURLs: [URL] {
+        selectedItems.map(library.fileURL(for:))
+    }
 
     var body: some View {
         NavigationStack {
@@ -495,14 +526,38 @@ private struct LibraryView: View {
                 } else {
                     List {
                         ForEach(library.items) { item in
-                            NavigationLink {
-                                SavedSketchView(item: item, library: library)
-                            } label: {
-                                SketchRow(item: item, library: library)
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) { pendingDeletion = item } label: {
-                                    Label("Delete", systemImage: "trash")
+                            if isSelecting {
+                                Button {
+                                    toggleSelection(for: item)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3)
+                                            .foregroundStyle(selectedIDs.contains(item.id) ? Color.accentColor : Color.secondary)
+                                        SketchRow(item: item, library: library)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NavigationLink {
+                                    SavedSketchView(item: item, library: library)
+                                } label: {
+                                    SketchRow(item: item, library: library)
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button {
+                                        editingItem = item
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                    .tint(.blue)
+
+                                    Button(role: .destructive) {
+                                        pendingDeletion = item
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
                                 }
                             }
                         }
@@ -510,7 +565,49 @@ private struct LibraryView: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("Library")
+            .navigationTitle(isSelecting ? "\(selectedIDs.count) Selected" : "Library")
+            .toolbar {
+                if isSelecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Cancel") {
+                            isSelecting = false
+                            selectedIDs.removeAll()
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Select All", systemImage: "checkmark.circle") {
+                                selectedIDs = Set(library.items.map(\.id))
+                            }
+                            Button("Deselect All", systemImage: "circle") {
+                                selectedIDs.removeAll()
+                            }
+                            Divider()
+                            ShareLink(items: selectedFileURLs) {
+                                Label("Export", systemImage: "square.and.arrow.up")
+                            }
+                            .disabled(selectedIDs.isEmpty)
+                            Button("Delete Selected", systemImage: "trash", role: .destructive) {
+                                showingBulkDeleteConfirmation = true
+                            }
+                            .disabled(selectedIDs.isEmpty)
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .accessibilityLabel("More selection actions")
+                        }
+                    }
+                } else if !library.items.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Select") {
+                            isSelecting = true
+                            selectedIDs.removeAll()
+                        }
+                    }
+                }
+            }
+            .sheet(item: $editingItem) { item in
+                EditSketchNameView(item: item, library: library)
+            }
             .alert("Delete this sketch?", isPresented: Binding(
                 get: { pendingDeletion != nil },
                 set: { if !$0 { pendingDeletion = nil } }
@@ -523,6 +620,72 @@ private struct LibraryView: View {
             } message: {
                 Text("This action can't be undone.")
             }
+            .confirmationDialog("Delete selected sketches?", isPresented: $showingBulkDeleteConfirmation, titleVisibility: .visible) {
+                Button(selectedItems.count == 1 ? "Delete 1 Sketch" : "Delete \(selectedItems.count) Sketches", role: .destructive) {
+                    let itemsToDelete = selectedItems
+                    for item in itemsToDelete { library.delete(item) }
+                    selectedIDs.removeAll()
+                    isSelecting = false
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("This action can't be undone.")
+            }
+        }
+    }
+
+    private func toggleSelection(for item: LibrarySketch) {
+        if selectedIDs.contains(item.id) {
+            selectedIDs.remove(item.id)
+        } else {
+            selectedIDs.insert(item.id)
+        }
+    }
+}
+
+private struct EditSketchNameView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var library: SketchLibraryStore
+    let item: LibrarySketch
+    @State private var name: String
+    @State private var errorMessage: String?
+
+    init(item: LibrarySketch, library: SketchLibraryStore) {
+        self.item = item
+        self.library = library
+        _name = State(initialValue: item.displayName)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Drawing name", text: $name)
+                    .textInputAutocapitalization(.sentences)
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Edit Name")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: saveName)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func saveName() {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try library.rename(item, to: trimmedName)
+            dismiss()
+        } catch {
+            errorMessage = "Couldn't update this drawing's name. Please try again."
         }
     }
 }
@@ -544,7 +707,7 @@ private struct SketchRow: View {
             .frame(width: 72, height: 72)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 5) {
-                Text(item.style.rawValue).font(.headline)
+                Text(item.displayName).font(.headline)
                 Text(item.createdAt, format: .dateTime.month(.abbreviated).day().year())
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -571,7 +734,7 @@ private struct SavedSketchView: View {
                 .background(Color(uiColor: .systemGroupedBackground))
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        ShareLink(item: Image(uiImage: image), preview: SharePreview("My Sketchify artwork", image: Image(uiImage: image))) {
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview(item.displayName, image: Image(uiImage: image))) {
                             Image(systemName: "square.and.arrow.up")
                         }
                     }
@@ -580,7 +743,7 @@ private struct SavedSketchView: View {
                 ContentUnavailableView("Sketch Unavailable", systemImage: "photo", description: Text("This saved image couldn't be opened."))
             }
         }
-        .navigationTitle(item.style.rawValue)
+        .navigationTitle(item.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

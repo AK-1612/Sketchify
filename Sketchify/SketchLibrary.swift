@@ -6,12 +6,21 @@ struct LibrarySketch: Codable, Identifiable, Hashable {
     let id: UUID
     let createdAt: Date
     let style: SketchStyle
+    let name: String?
     let fileName: String
 
-    init(id: UUID = UUID(), createdAt: Date = .now, style: SketchStyle) {
+    var displayName: String {
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return style.rawValue
+        }
+        return name
+    }
+
+    init(id: UUID = UUID(), createdAt: Date = .now, style: SketchStyle, name: String? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.style = style
+        self.name = name
         self.fileName = "\(id.uuidString).jpg"
     }
 }
@@ -44,9 +53,9 @@ final class SketchLibraryStore: ObservableObject {
         }
     }
 
-    func save(_ image: UIImage, style: SketchStyle) throws {
+    func save(_ image: UIImage, style: SketchStyle, name: String) throws {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let item = LibrarySketch(style: style)
+        let item = LibrarySketch(style: style, name: name)
         let imageURL = directory.appendingPathComponent(item.fileName)
         guard let data = image.jpegData(compressionQuality: 0.96) else {
             throw SketchifyError.processingFailed
@@ -58,6 +67,23 @@ final class SketchLibraryStore: ObservableObject {
         } catch {
             items.removeAll { $0.id == item.id }
             try? fileManager.removeItem(at: imageURL)
+            throw error
+        }
+    }
+
+    func rename(_ item: LibrarySketch, to name: String) throws {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let oldItem = items[index]
+        items[index] = LibrarySketch(
+            id: item.id,
+            createdAt: item.createdAt,
+            style: item.style,
+            name: name
+        )
+        do {
+            try persistIndex()
+        } catch {
+            items[index] = oldItem
             throw error
         }
     }
@@ -82,6 +108,10 @@ final class SketchLibraryStore: ObservableObject {
 
     func image(for item: LibrarySketch) -> UIImage? {
         UIImage(contentsOfFile: directory.appendingPathComponent(item.fileName).path)
+    }
+
+    func fileURL(for item: LibrarySketch) -> URL {
+        directory.appendingPathComponent(item.fileName)
     }
 
     func thumbnail(for item: LibrarySketch) -> UIImage? {
