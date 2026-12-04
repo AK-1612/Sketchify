@@ -26,10 +26,10 @@ enum SketchStyle: String, CaseIterable, Identifiable, Codable {
 
     var subtitle: String {
         switch self {
-        case .charcoal: "Bold strokes and deeper shadows"
-        case .coloredPencil: "Layered colored strokes on paper"
-        case .watercolor: "Soft washes with flowing edges"
-        case .crosshatch: "Shadows built from intersecting lines"
+        case .charcoal: "Bold strokes and deeper shadows."
+        case .coloredPencil: "Layered colored strokes on paper."
+        case .watercolor: "Soft washes with flowing edges."
+        case .crosshatch: "Shadows built from intersecting lines."
         }
     }
 
@@ -125,8 +125,8 @@ final class SketchifyViewModel: ObservableObject {
 
         Task.detached(priority: .userInitiated) {
             do {
-                let rendered = try SketchEngine.render(image: originalImage, style: chosenStyle)
-                let colorized = try SketchEngine.colorizedSketch(source: originalImage, sketch: rendered, style: chosenStyle)
+                let rendered = try await SketchEngine.render(image: originalImage, style: chosenStyle)
+                let colorized = try await SketchEngine.colorizedSketch(source: originalImage, sketch: rendered, style: chosenStyle)
                 await MainActor.run {
                     guard requestID == self.processingID else { return }
                     self.resultImage = rendered
