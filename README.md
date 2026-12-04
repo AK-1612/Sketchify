@@ -9,6 +9,7 @@ Sketchify is a native iOS app for turning photographs into illustrated sketches 
 - **Three preview modes:** Switch between the original photo, a black-and-white sketch, and a style-specific finish. Charcoal uses a warm toned-paper finish; the color-capable styles use color.
 - **Mode-aware drawing replay:** Watch the selected black-and-white or color result appear stroke by stroke. Replay ends in the selected mode.
 - **Named local sketch library:** Name a drawing when saving, edit its name, revisit it later, and delete it from Library. Select multiple sketches to export or delete them together.
+- **Artist signature:** Add an optional artist name to preview, save, and share a small handwritten monogram with a style-matched flourish at the lower right.
 - **Sharing:** Share a finished sketch using the iOS share sheet.
 - **Offline rendering:** Core Image processes the selected photo on device; the app does not upload it.
 
@@ -44,7 +45,7 @@ xcodebuild \
 
 1. On **Home**, choose a photo from Photos or use **Browse Files**.
 2. Compare the original and sketch previews.
-3. After loading a photo, choose one of the four drawing styles. The canvas stays blank until you choose. Then use **Original**, **B&W**, and **Color** to choose a preview. **Watch it draw** animates the selected sketch and leaves the selected mode unchanged.
+3. After loading a photo, choose one of the four drawing styles. The canvas stays blank until you choose. Enter an optional artist name to preview a handwritten monogram on the B&W or Color sketch. Then use **Original**, **B&W**, and **Color** to choose a preview. **Watch it draw** animates the selected sketch and leaves the selected mode unchanged.
 4. Use the share control in the navigation bar to share the result. Tap the navigation-bar checkmark, enter a name, and choose **Done** to save the drawing and open Library.
 5. Open **Library** to revisit saved sketches. Swipe a sketch to edit its name or delete it. Tap **Select** to export or delete multiple sketches.
 

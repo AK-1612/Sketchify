@@ -225,7 +225,7 @@ private struct HomeView: View {
                                 }
                                 .padding(24)
                             }
-                            .frame(height: min(320, geometry.size.height * 0.38))
+                            .frame(height: min(420, geometry.size.height * 0.5))
 
                         Button {
                             showingImportOptions = true
@@ -325,6 +325,7 @@ private struct SketchEditorView: View {
     @State private var previewMode: SketchPreviewMode = .monochrome
     @State private var isNamingDrawing = false
     @State private var drawingName = ""
+    @State private var artistName = ""
     @State private var saveError: String?
     @State private var isReplayingDrawing = false
 
@@ -342,7 +343,7 @@ private struct SketchEditorView: View {
                            let colorized = model.colorizedResultImage,
                            let style = model.style {
                             SketchStrokeReplayView(
-                                image: previewMode == .colorized ? colorized : monochrome,
+                                image: replayImage ?? (previewMode == .colorized ? colorized : monochrome),
                                 style: style
                             ) {
                                 isReplayingDrawing = false
@@ -361,6 +362,47 @@ private struct SketchEditorView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 350)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 11) {
+                            Image(systemName: "signature")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .frame(width: 38, height: 38)
+                                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Artist's Signature")
+                                    .font(.headline)
+                                Text("Appears as a monogram on your sketch.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            TextField("Artist's name (Optional)", text: $artistName)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .accessibilityHint("Your initials will appear at the bottom right of the finished sketch.")
+                            if !artistName.isEmpty {
+                                Button {
+                                    artistName = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Clear artist name")
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
 
                     if model.style != nil {
                         Picker("Preview", selection: $previewMode) {
@@ -436,6 +478,7 @@ private struct SketchEditorView: View {
         .onChange(of: model.imageRevision) { _, _ in
             previewMode = .monochrome
             drawingName = ""
+            artistName = ""
             saveError = nil
             isReplayingDrawing = false
         }
@@ -476,7 +519,17 @@ private struct SketchEditorView: View {
     }
 
     private var imageToSave: UIImage? {
-        previewMode == .colorized ? model.colorizedResultImage : model.resultImage
+        guard let style = model.style else { return nil }
+        let baseImage = previewMode == .colorized ? model.colorizedResultImage : model.resultImage
+        guard let baseImage else { return nil }
+        return SketchImageUtilities.signedArtwork(baseImage, artist: artistName, style: style)
+    }
+
+    private var replayImage: UIImage? {
+        guard let style = model.style else { return nil }
+        let baseImage = previewMode == .colorized ? model.colorizedResultImage : model.resultImage
+        guard let baseImage else { return nil }
+        return SketchImageUtilities.signedArtwork(baseImage, artist: artistName, style: style)
     }
 
     private func saveNamedDrawing() {
@@ -494,11 +547,15 @@ private struct SketchEditorView: View {
     }
 
     private var imageForSelectedPreview: UIImage? {
+        guard let style = model.style else { return nil }
+        let baseImage: UIImage?
         switch previewMode {
-        case .original: model.originalImage
-        case .monochrome: model.resultImage
-        case .colorized: model.colorizedResultImage
+        case .original: return model.originalImage
+        case .monochrome: baseImage = model.resultImage
+        case .colorized: baseImage = model.colorizedResultImage
         }
+        guard let baseImage else { return nil }
+        return SketchImageUtilities.signedArtwork(baseImage, artist: artistName, style: style)
     }
 }
 

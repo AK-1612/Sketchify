@@ -2,9 +2,76 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import CoreGraphics
 import Foundation
+import UIKit
 
 /// Shared Core Image operations used by the independent sketch renderers.
 enum SketchImageUtilities {
+    /// Adds a small artist's monogram and hand-drawn flourish to the lower-right corner.
+    /// The full name is used only to derive the initials, so the mark reads as a signature
+    /// rather than a second title printed over the artwork.
+    static func signedArtwork(_ image: UIImage, artist: String, style: SketchStyle) -> UIImage {
+        let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return image }
+
+        let initials = trimmed
+            .split(whereSeparator: { $0.isWhitespace || $0 == "-" })
+            .prefix(2)
+            .compactMap(\.first)
+            .map(String.init)
+            .joined()
+            .uppercased()
+        guard !initials.isEmpty else { return image }
+
+        let size = image.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            image.draw(in: CGRect(origin: .zero, size: size))
+
+            let context = renderer.cgContext
+            let ink: UIColor
+            switch style {
+            case .charcoal: ink = UIColor(red: 0.20, green: 0.17, blue: 0.14, alpha: 0.84)
+            case .coloredPencil: ink = UIColor(red: 0.40, green: 0.20, blue: 0.13, alpha: 0.86)
+            case .watercolor: ink = UIColor(red: 0.19, green: 0.25, blue: 0.38, alpha: 0.78)
+            case .crosshatch: ink = UIColor(red: 0.13, green: 0.14, blue: 0.16, alpha: 0.88)
+            }
+            let fontSize = max(20, size.width * 0.052)
+            let font = UIFont(name: "SnellRoundhand-Bold", size: fontSize)
+                ?? UIFont.italicSystemFont(ofSize: fontSize)
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: ink,
+                .strokeColor: UIColor.white.withAlphaComponent(0.48),
+                .strokeWidth: -0.7
+            ]
+            let text = NSAttributedString(string: initials, attributes: attributes)
+            let textSize = text.size()
+            let marginX = size.width * 0.055
+            let marginY = size.height * 0.045
+            let origin = CGPoint(x: size.width - marginX - textSize.width,
+                                 y: size.height - marginY - textSize.height)
+
+            context.saveGState()
+            context.translateBy(x: origin.x + textSize.width / 2, y: origin.y + textSize.height / 2)
+            context.rotate(by: -.pi / 24)
+            text.draw(at: CGPoint(x: -textSize.width / 2, y: -textSize.height / 2))
+
+            // A tapered, slightly rising pen stroke makes the initials read as a signed mark.
+            let flourish = UIBezierPath()
+            flourish.move(to: CGPoint(x: -textSize.width * 0.38, y: textSize.height * 0.31))
+            flourish.addCurve(to: CGPoint(x: textSize.width * 0.76, y: textSize.height * 0.20),
+                              controlPoint1: CGPoint(x: textSize.width * 0.12, y: textSize.height * 0.58),
+                              controlPoint2: CGPoint(x: textSize.width * 0.44, y: textSize.height * 0.05))
+            ink.setStroke()
+            flourish.lineWidth = max(1.1, size.width * 0.0015)
+            flourish.lineCapStyle = .round
+            flourish.stroke()
+            context.restoreGState()
+        }
+    }
+
     static func grayscale(_ image: CIImage, contrast: Float = 1) throws -> CIImage {
         let filter = CIFilter.colorControls()
         filter.inputImage = image
