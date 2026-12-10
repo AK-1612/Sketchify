@@ -115,9 +115,23 @@ enum ColoredPencilRenderer {
 
         guard let outputCG = artwork.cgImage else { throw SketchifyError.processingFailed }
         let image = CIImage(cgImage: outputCG)
+        // A very light underdrawing keeps broad forms connected beneath the visible
+        // pencil marks. The stroke layer remains dominant, especially in monochrome.
+        let underdrawing = CIFilter.colorControls()
+        underdrawing.inputImage = source
+        underdrawing.saturation = colored ? 0.78 : 0
+        underdrawing.contrast = colored ? 0.68 : 0.32
+        underdrawing.brightness = colored ? 0.16 : 0.48
+        guard let tonedUnderdrawing = underdrawing.outputImage?.cropped(to: image.extent) else {
+            throw SketchifyError.processingFailed
+        }
+        let pencilBlend = CIFilter.softLightBlendMode()
+        pencilBlend.inputImage = tonedUnderdrawing
+        pencilBlend.backgroundImage = image
+        let layeredPencil = (pencilBlend.outputImage ?? image).cropped(to: image.extent)
         let paper = try SketchImageUtilities.paperGrain(
             extent: image.extent, variation: colored ? 0.055 : 0.075, base: 0.965
         )
-        return try SketchImageUtilities.multiply(foreground: paper, background: image, extent: image.extent)
+        return try SketchImageUtilities.multiply(foreground: paper, background: layeredPencil, extent: image.extent)
     }
 }

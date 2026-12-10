@@ -8,17 +8,11 @@ private enum SketchStyleRenderer {
         case .charcoal:
             return try CharcoalRenderer.render(source: source, extent: extent, crosshatch: false)
         case .crosshatch:
-            return try CharcoalRenderer.render(source: source, extent: extent)
+            return try CrosshatchRenderer.render(source: source, extent: extent)
         case .coloredPencil:
             return try ColoredPencilRenderer.render(source: source, extent: extent)
         case .watercolor:
-            let gray = try SketchImageUtilities.grayscale(source, contrast: 0.82)
-            let blur = CIFilter.gaussianBlur()
-            blur.inputImage = gray
-            blur.radius = Float(max(2, extent.width / 280))
-            let wash = (blur.outputImage ?? gray).cropped(to: extent)
-            let edges = try SketchImageUtilities.darkContours(from: gray, intensity: 0.28, extent: extent)
-            return try SketchImageUtilities.multiply(foreground: edges, background: wash, extent: extent)
+            return try WatercolorRenderer.render(source: source, extent: extent)
         }
     }
 }
@@ -85,17 +79,16 @@ enum SketchEngine {
             return UIImage(cgImage: charcoalCG, scale: normalized.scale, orientation: .up)
         }
 
-        let illustrated: CIImage
         if style == .watercolor {
-            let blur = CIFilter.gaussianBlur()
-            blur.inputImage = source.clampedToExtent()
-            blur.radius = 4
-            let softened = (blur.outputImage ?? source).cropped(to: extent)
-            let posterize = CIFilter(name: "CIColorPosterize")
-            posterize?.setValue(softened, forKey: kCIInputImageKey)
-            posterize?.setValue(5, forKey: "inputLevels")
-            illustrated = (posterize?.outputImage ?? softened).cropped(to: extent)
-        } else if style == .crosshatch {
+            let painted = try WatercolorRenderer.render(source: source, extent: extent, colored: true)
+            guard let watercolorCG = context.createCGImage(painted, from: extent) else {
+                throw SketchifyError.processingFailed
+            }
+            return UIImage(cgImage: watercolorCG, scale: normalized.scale, orientation: .up)
+        }
+
+        let illustrated: CIImage
+        if style == .crosshatch {
             let posterize = CIFilter(name: "CIColorPosterize")
             posterize?.setValue(source, forKey: kCIInputImageKey)
             posterize?.setValue(6, forKey: "inputLevels")
