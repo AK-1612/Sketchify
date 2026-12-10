@@ -62,6 +62,7 @@ final class SketchifyViewModel: ObservableObject {
     @Published var colorizedResultImage: UIImage?
     @Published var style: SketchStyle?
     @Published var imageRevision = UUID()
+    @Published var startsWithColorPreview = false
     @Published var isProcessing = false
     @Published var errorMessage: String?
     @Published var shouldShowEditor = false
@@ -98,6 +99,7 @@ final class SketchifyViewModel: ObservableObject {
     func loadImage(_ image: UIImage) {
         processingID = UUID()
         imageRevision = UUID()
+        startsWithColorPreview = false
         originalImage = image
         resultImage = nil
         colorizedResultImage = nil
@@ -105,6 +107,13 @@ final class SketchifyViewModel: ObservableObject {
         isProcessing = false
         errorMessage = nil
         shouldShowEditor = true
+    }
+
+    func loadDemo(_ image: UIImage, style demoStyle: SketchStyle) {
+        loadImage(image)
+        startsWithColorPreview = true
+        style = demoStyle
+        processCurrentImage()
     }
 
     func changeStyle(_ newStyle: SketchStyle) {
@@ -226,6 +235,39 @@ private struct HomeView: View {
                                 .padding(24)
                             }
                             .frame(height: min(420, geometry.size.height * 0.5))
+
+                        if let demoImage = UIImage(named: "DemoPhotograph") {
+                            Button {
+                                model.loadDemo(demoImage, style: .watercolor)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(uiImage: demoImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 62, height: 62)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("Demo Mode")
+                                            .font(.headline)
+                                            .foregroundStyle(.primary)
+                                        Text("Sketch the photo in real-time.")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "arrow.right.circle.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(.tint)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens the sample photo with Watercolor selected and starts creating the sketch.")
+                        }
 
                         Button {
                             showingImportOptions = true
@@ -475,8 +517,8 @@ private struct SketchEditorView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("New Sketch")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: model.imageRevision) { _, _ in
-            previewMode = .monochrome
+        .onChange(of: model.imageRevision, initial: true) { _, _ in
+            previewMode = model.startsWithColorPreview ? .colorized : .monochrome
             drawingName = ""
             artistName = ""
             saveError = nil

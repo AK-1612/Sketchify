@@ -6,6 +6,7 @@ Sketchify is a native iOS app for turning photographs into illustrated sketches 
 
 - **Four drawing styles:** Charcoal, Colored Pencil, Watercolor, and Crosshatch, each with a distinct rendering treatment.
 - **Photo import:** Take a photo with the camera, choose an image from the Photos picker, or browse files with the system document picker.
+- **One-tap demo:** Start directly from the bundled sample photograph to see a Watercolor sketch without importing a photo.
 - **Three preview modes:** Switch between the original photo, a black-and-white sketch, and a style-specific finish. Charcoal uses a warm toned-paper finish; the color-capable styles use color.
 - **Mode-aware drawing replay:** Watch the selected black-and-white or color result appear stroke by stroke. Replay ends in the selected mode.
 - **Named local sketch library:** Name a drawing when saving, edit its name, revisit it later, and delete it from Library. Select multiple sketches to export or delete them together.
@@ -43,7 +44,7 @@ xcodebuild \
 
 ## Using the app
 
-1. On **Home**, choose a photo from Photos or use **Browse Files**.
+1. On **Home**, tap **Try the demo** for an instant Watercolor example, or choose a photo from Photos or Files.
 2. Compare the original and sketch previews.
 3. After loading a photo, choose one of the four drawing styles. The canvas stays blank until you choose. Enter an optional artist name to preview a handwritten monogram on the B&W or Color sketch. Then use **Original**, **B&W**, and **Color** to choose a preview. **Watch it draw** animates the selected sketch and leaves the selected mode unchanged.
 4. Use the share control in the navigation bar to share the result. Tap the navigation-bar checkmark, enter a name, and choose **Done** to save the drawing and open Library.
@@ -68,8 +69,10 @@ Sketchify/
 ├── SketchImageUtilities.swift  # Shared Core Image operations and texture helpers
 ├── ColoredPencilRenderer.swift # Colored-pencil rendering pipeline
 ├── CharcoalRenderer.swift      # Charcoal rendering pipeline
+├── CrosshatchRenderer.swift    # Layered engraving and shadow hatching
+├── WatercolorRenderer.swift    # Pigment washes, softened contours, and paper texture
 ├── SketchLibrary.swift         # On-device save, load, and delete operations
-└── Assets.xcassets/            # App icon and accent color
+└── Assets.xcassets/            # App icon, accent color, and offline demo photograph
 
 Sketches/                       # Local input/reference images; not bundled in the app
 ```
